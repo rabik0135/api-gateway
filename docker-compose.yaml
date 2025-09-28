@@ -1,0 +1,156 @@
+networks:
+  microservices-network:
+    driver: bridge
+    name: microservices-network
+
+services:
+  api-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: api-gateway:latest
+    container_name: api-gateway
+    ports:
+      - "8083:8083"
+    depends_on:
+      - user-service
+      - authentication-service
+      - order-service
+    environment:
+      USER_SERVICE_URL: "http://user-service:8080"
+      AUTHENTICATION_SERVICE_URL: "http://authentication-service:8082"
+      ORDER_SERVICE_URL: "http://order-service:8081"
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL-KEY: ${INTERNAL_KEY}
+    networks:
+      microservices-network:
+
+  user-service:
+    build:
+      context: ../user-service
+      dockerfile: Dockerfile
+    image: user-service:latest
+    container_name: user-service
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/user_db"
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USERS_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USERS_PASSWORD}
+      SPRING_DATA_REDIS_HOST: "redis"
+      SPRING_DATA_REDIS_PORT: "6379"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://user-service:8080/actuator/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      microservices-network:
+
+  authentication-service:
+    build:
+      context: ../authentication-service
+      dockerfile: Dockerfile
+    image: authentication-service:latest
+    container_name: authentication-service
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/auth_db"
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
+      USER_SERVICE_URL: "http://user-service:8080"
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://authentication-service:8082/actuator/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      microservices-network:
+
+  order-service:
+    build:
+      context: ../order-service
+      dockerfile: Dockerfile
+    image: order-service:latest
+    container_name: order-service
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+    environment:
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/order_db"
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_ORDERS_USER}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_ORDERS_PASSWORD}
+      USER_SERVICE_URL: "http://user-service:8080"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://order-service:8081/actuator/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      microservices-network:
+
+  postgres:
+    image: postgres:17
+    container_name: postgres-db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERPASSWORD}
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER" ]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      microservices-network:
+
+  redis:
+    image: redis:8.2.1
+    container_name: "redis_cache"
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+    networks:
+      microservices-network:
+
+volumes:
+  postgres_data:
+  redis_data:
+
+
+
+
