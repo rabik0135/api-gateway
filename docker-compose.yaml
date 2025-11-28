@@ -1,8 +1,3 @@
-networks:
-  microservices-network:
-    driver: bridge
-    name: microservices-network
-
 services:
   api-gateway:
     build:
@@ -12,11 +7,6 @@ services:
     container_name: api-gateway
     ports:
       - "8083:8083"
-    depends_on:
-      - user-service
-      - authentication-service
-      - order-service
-      - payment-service
     environment:
       USER_SERVICE_URL: "http://user-service:8080"
       AUTHENTICATION_SERVICE_URL: "http://authentication-service:8082"
@@ -24,8 +14,6 @@ services:
       PAYMENT_SERVICE_URL: "http://payment-service:8084"
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL-KEY: ${INTERNAL_KEY}
-    networks:
-      microservices-network:
 
   user-service:
     build:
@@ -35,11 +23,6 @@ services:
     container_name: user-service
     ports:
       - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
     environment:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_KEY: ${INTERNAL_KEY}
@@ -48,14 +31,6 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_USERS_PASSWORD}
       SPRING_DATA_REDIS_HOST: "redis"
       SPRING_DATA_REDIS_PORT: "6379"
-    healthcheck:
-      test: [ "CMD", "curl", "-f", "http://user-service:8080/actuator/health" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      microservices-network:
 
   authentication-service:
     build:
@@ -65,9 +40,6 @@ services:
     container_name: authentication-service
     ports:
       - "8082:8082"
-    depends_on:
-      postgres:
-        condition: service_healthy
     environment:
       JWT_SECRET: ${JWT_SECRET}
       INTERNAL_KEY: ${INTERNAL_KEY}
@@ -75,14 +47,6 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_AUTH_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_AUTH_PASSWORD}
       USER_SERVICE_URL: "http://user-service:8080"
-    healthcheck:
-      test: [ "CMD", "curl", "-f", "http://authentication-service:8082/actuator/health" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      microservices-network:
 
   order-service:
     build:
@@ -92,13 +56,6 @@ services:
     container_name: order-service
     ports:
       - "8081:8081"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      user-service:
-        condition: service_healthy
-      kafka:
-        condition: service_started
     environment:
       INTERNAL_KEY: ${INTERNAL_KEY}
       SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/order_db"
@@ -107,14 +64,6 @@ services:
       USER_SERVICE_URL: "http://user-service:8080"
       SPRING_KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
-    healthcheck:
-      test: [ "CMD", "curl", "-f", "http://order-service:8081/actuator/health" ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      microservices-network:
 
   payment-service:
     build:
@@ -124,11 +73,6 @@ services:
     container_name: payment-service
     ports:
       - "8084:8084"
-    depends_on:
-      mongo:
-        condition: service_healthy
-      kafka:
-        condition: service_started
     environment:
       SPRING_DATA_MONGODB_URI: "mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/payments_db?authSource=admin&replicaSet=rs0"
       CLIENT_RANDOM-NUMBER-API_URL: "http://www.randomnumberapi.com"
@@ -137,14 +81,6 @@ services:
       SPRING_DATA_MONGODB_PASSWORD: ${MONGO_PASSWORD}
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
       MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: true
-    healthcheck:
-      test: [ "CMD", "curl", "-f", "http://payment-service:8084/actuator/health" ]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    networks:
-      microservices-network:
 
   postgres:
     image: postgres:17
@@ -157,14 +93,6 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_SUPERUSER}
       POSTGRES_PASSWORD: ${POSTGRES_SUPERPASSWORD}
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER" ]
-      interval: 10s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-    networks:
-      microservices-network:
 
   redis:
     image: redis:8.2.1
@@ -173,14 +101,6 @@ services:
       - "6379:6379"
     volumes:
       - redis_data:/data
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 10s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-    networks:
-      microservices-network:
 
   mongo:
     image: mongo:8.0
@@ -195,20 +115,9 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
     command: [ "--replSet", "rs0", "--bind_ip_all", "--port", "27017", "--auth", "--keyFile", "/etc/mongo/mongo.key" ]
-    healthcheck:
-      test: echo 'db.runCommand("ping").ok' | mongosh --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      microservices-network:
 
   mongo-init-replica:
     image: mongo:8.0
-    depends_on:
-      mongo:
-        condition: service_healthy
     environment:
       MONGO_USER: ${MONGO_USER}
       MONGO_PASSWORD: ${MONGO_PASSWORD}
@@ -216,8 +125,6 @@ services:
       - ./mongo-init/mongo-init.sh:/scripts/mongo-init.sh:ro
       - ./mongo-init/mongo.key:/etc/mongo/mongo.key:ro
     entrypoint: [ "/bin/bash", "/scripts/mongo-init.sh" ]
-    networks:
-      microservices-network:
 
   kafka:
     image: apache/kafka:3.9.1
@@ -242,8 +149,6 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 3
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
-    networks:
-      microservices-network:
 
 volumes:
   postgres_data:
